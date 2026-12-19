@@ -197,6 +197,25 @@ func (s *Scheduler) Clear() {
 	log.Printf("Scheduler buffers cleared, re-entering buffering mode")
 }
 
+// ClearFrom discards buffered chunks whose server timestamp is at or after
+// fromTimestamp (µs) and keeps the earlier ones playing, for a stream/clear
+// that carries from_timestamp.
+func (s *Scheduler) ClearFrom(fromTimestamp int64) {
+	s.bufferMu.Lock()
+	defer s.bufferMu.Unlock()
+	kept := NewBufferQueue()
+	dropped := 0
+	for _, b := range s.bufferQ.items {
+		if b.Timestamp >= fromTimestamp {
+			dropped++
+			continue
+		}
+		heap.Push(kept, b)
+	}
+	s.bufferQ = kept
+	log.Printf("Scheduler discarded %d buffered chunks from %dµs", dropped, fromTimestamp)
+}
+
 type BufferQueue struct {
 	items []audio.Buffer
 }

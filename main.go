@@ -18,6 +18,8 @@ import (
 	"github.com/Sendspin/sendspin-go/internal/version"
 	"github.com/Sendspin/sendspin-go/pkg/audio/output"
 	"github.com/Sendspin/sendspin-go/pkg/discovery"
+	"github.com/Sendspin/sendspin-go/pkg/protocol"
+	"github.com/Sendspin/sendspin-go/pkg/protocol/secure"
 	"github.com/Sendspin/sendspin-go/pkg/sendspin"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -42,11 +44,55 @@ var (
 	audioDevice    = flag.String("audio-device", "", "Playback device name (see --list-audio-devices). Empty = miniaudio default.")
 	listAudio      = flag.Bool("list-audio-devices", false, "List available playback devices and exit.")
 	maxSampleRate  = flag.Int("max-sample-rate", 0, "Cap the highest sample rate advertised to the server. 0 = auto-probe the audio device. Set explicitly when the auto-probe is wrong (e.g. Pi3 onboard headphones report 192k but can't actually drain it).")
+	legacy         = flag.Bool("legacy", false, "Use the legacy plaintext handshake instead of the encrypted one (servers accept it only in a transition mode)")
+	identityPath   = flag.String("identity", "", "Path to the encrypted-transport identity key (default: ~/.config/sendspin/player-identity.key). Created on first run.")
+	credsPath      = flag.String("credentials", "", "Path to the pairing PSK and pairing records file (default: ~/.config/sendspin/player-credentials.json). Created on first run.")
+	showToken      = flag.Bool("pairing-token", false, "Print this player's pairing token (enter it in the server to pair) and exit")
+	noGuestAccess  = flag.Bool("no-unpaired-access", false, "Refuse servers without a pairing record (unpaired guest access is on by default)")
 	maxBitDepth    = flag.Int("max-bit-depth", 0, "Cap the highest bit depth advertised to the server. 0 = auto-probe. Setting either --max-sample-rate or --max-bit-depth disables auto-probe entirely.")
 )
 
+// loadSecureConfig loads (or creates) the player's identity and credential
+// store for the encrypted transport.
+func loadSecureConfig() *protocol.SecureConfig {
+	path := *identityPath
+	var err error
+	if path == "" {
+		if path, err = sendspin.DefaultPlayerIdentityPath(); err != nil {
+			log.Fatalf("identity: %v", err)
+		}
+	}
+	identity, err := secure.LoadOrGenerateIdentity(path)
+	if err != nil {
+		log.Fatalf("identity: %v", err)
+	}
+	cpath := *credsPath
+	if cpath == "" {
+		if cpath, err = sendspin.DefaultPlayerCredentialsPath(); err != nil {
+			log.Fatalf("credentials: %v", err)
+		}
+	}
+	store, err := secure.LoadOrCreateClientStore(cpath)
+	if err != nil {
+		log.Fatalf("credentials: %v", err)
+	}
+	return &protocol.SecureConfig{
+		Identity:           identity,
+		Store:              store,
+		UnpairedAccess:     !*noGuestAccess,
+		OutputDelayMs:      *staticDelayMs,
+		RequiredLeadTimeMs: *bufferMs,
+		MinBufferMs:        *bufferMs,
+	}
+}
+
 func main() {
 	flag.Parse()
+
+	if *showToken {
+		fmt.Println(protocol.PairingToken(loadSecureConfig()))
+		return
+	}
 
 	if *listAudio {
 		if err := printPlaybackDevices(os.Stdout); err != nil {
@@ -193,7 +239,14 @@ func main() {
 		persistStaticDelay(*staticDelayMs, cfg, loadedConfigPath)
 	}
 
+	var secureCfg *protocol.SecureConfig
+	if !*legacy {
+		secureCfg = loadSecureConfig()
+		log.Printf("Encrypted transport, client_id %s; pairing token %s", secureCfg.Identity.ID(), protocol.PairingToken(secureCfg))
+	}
+
 	config := sendspin.PlayerConfig{
+		Secure:         secureCfg,
 		ServerAddr:     serverAddress,
 		PlayerName:     playerName,
 		Volume:         100,

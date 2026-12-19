@@ -28,13 +28,12 @@ type ClientState struct {
 // server's send-ahead scheduler consumes plus volume/mute and the optional
 // supported-command list. Pointers mark absent (unchanged) fields in a delta.
 type ClientPlayerState struct {
-	StaticDelayMs      *int     `json:"static_delay_ms,omitempty"`
+	OutputDelayMs      *int     `json:"output_delay_ms,omitempty"`
 	RequiredLeadTimeMs *int     `json:"required_lead_time_ms,omitempty"`
 	MinBufferMs        *int     `json:"min_buffer_ms,omitempty"`
-	BufferCapacity     *int     `json:"buffer_capacity,omitempty"`
 	Volume             *int     `json:"volume,omitempty"`
-	Mute               *bool    `json:"mute,omitempty"`
-	SupportedCommands  []string `json:"supported_commands,omitempty"`
+	Muted              *bool    `json:"muted,omitempty"`
+	SupportedCommands  []string `json:"supported_commands"`
 }
 
 // GroupUpdate is the server→client group/update message. It carries delta

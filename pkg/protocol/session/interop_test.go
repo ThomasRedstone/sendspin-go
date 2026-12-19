@@ -117,12 +117,9 @@ func TestInterop_SessionAgainstDotnetHost(t *testing.T) {
 		t.Fatalf("EstablishServer against dotnet host: %v", err)
 	}
 	t.Logf("session established: client=%q trust=%s roles=%v",
-		sess.Hello.Name, sess.Hello.TrustLevel, sess.ActiveRoles)
+		sess.Hello.Name, "n/a", sess.ActiveRoles)
 	if !sess.Hello.UnpairedAccess.Enabled {
 		t.Fatal("dotnet host did not advertise unpaired access")
-	}
-	if sess.Hello.TrustLevel != TrustNone {
-		t.Errorf("trust level = %q, want none", sess.Hello.TrustLevel)
 	}
 
 	// Service the connection while awaiting the verdict.
@@ -193,10 +190,7 @@ func TestInterop_PairingPSKAgainstDotnetHost(t *testing.T) {
 	if len(records) != 1 || records[0].PeerID != ci.ClientID {
 		t.Fatalf("server records after pairing = %+v", records)
 	}
-	t.Logf("post-pairing session: trust=%s roles=%v", after.Hello.TrustLevel, after.ActiveRoles)
-	if after.Hello.TrustLevel != TrustUser {
-		t.Errorf("post-pairing trust = %q, want user", after.Hello.TrustLevel)
-	}
+	t.Logf("post-pairing session: roles=%v", after.ActiveRoles)
 
 	go func() {
 		for {

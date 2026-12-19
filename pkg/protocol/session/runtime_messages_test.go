@@ -8,14 +8,14 @@ func TestRuntimeMessages_RoundTrip(t *testing.T) {
 	avail := true
 	vol := 80
 	mute := false
-	sd, lead, minb, cap := 10, 200, 150, 65536
+	sd, lead, minb := 10, 200, 150
 	cases := []any{
 		&ClientState{
 			Available: &avail,
 			Player: &ClientPlayerState{
-				StaticDelayMs: &sd, RequiredLeadTimeMs: &lead, MinBufferMs: &minb,
-				BufferCapacity: &cap, Volume: &vol, Mute: &mute,
-				SupportedCommands: []string{"set_static_delay"},
+				OutputDelayMs: &sd, RequiredLeadTimeMs: &lead, MinBufferMs: &minb,
+				Volume: &vol, Muted: &mute,
+				SupportedCommands: []string{"set_output_delay"},
 			},
 		},
 		&GroupUpdate{PlaybackState: PlaybackPlaying, GroupID: "g1", GroupName: "Kitchen"},
@@ -58,7 +58,7 @@ func TestClientState_DeltaOmitsAbsentFields(t *testing.T) {
 	if st.Player == nil || st.Player.MinBufferMs == nil || *st.Player.MinBufferMs != 300 {
 		t.Errorf("min_buffer_ms not round-tripped: %+v", st.Player)
 	}
-	if st.Player.StaticDelayMs != nil || st.Player.Volume != nil {
+	if st.Player.OutputDelayMs != nil || st.Player.Volume != nil {
 		t.Error("absent player fields should be nil after a delta round-trip")
 	}
 }

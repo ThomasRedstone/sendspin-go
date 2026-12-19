@@ -22,7 +22,30 @@ const MaxTransportPlaintext = maxNoiseMessage - aeadTagSize
 
 // msg1Payload is the JSON carried encrypted inside Noise message 1.
 type msg1Payload struct {
-	PSKID string `json:"psk_id"`
+	PSKID       string  `json:"psk_id"`
+	PSKCategory PSKCode `json:"psk_category"`
+}
+
+// PSKCode is the psk_category code carried in Noise message 1: which category
+// the server is using the referenced PSK as.
+type PSKCode string
+
+const (
+	// PSKCodeLongTerm marks a long-term PSK from a pairing record.
+	PSKCodeLongTerm PSKCode = "lt"
+	// PSKCodePairing marks the client's pairing PSK.
+	PSKCodePairing PSKCode = "pr"
+	// PSKCodeSentinel marks the published Sentinel PSK.
+	PSKCodeSentinel PSKCode = "sn"
+)
+
+// defaultPSKCode guesses the category for a PSK when the caller names none:
+// the Sentinel is recognizable by value; anything else is taken as long-term.
+func defaultPSKCode(p PSK) PSKCode {
+	if p == SentinelPSK() {
+		return PSKCodeSentinel
+	}
+	return PSKCodeLongTerm
 }
 
 // InitiatorConfig configures the server side of the handshake. The server is
@@ -33,11 +56,15 @@ type InitiatorConfig struct {
 	Suite         Suite  // the suite the client picked in client/init
 	Prologue      []byte // Prologue(clientInitRaw, serverInitRaw)
 	PSK           PSK    // the PSK the server selected for this client
+	// Category is the psk_category announced in message 1; empty derives
+	// it from the PSK (Sentinel by value, otherwise long-term).
+	Category PSKCode
 }
 
 // Initiator drives Noise messages 1 and 2 from the server side.
 type Initiator struct {
-	hs *noise.HandshakeState
+	hs       *noise.HandshakeState
+	category PSKCode
 }
 
 // NewInitiator prepares the server-side handshake state.
@@ -46,13 +73,17 @@ func NewInitiator(cfg InitiatorConfig) (*Initiator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Initiator{hs: hs}, nil
+	cat := cfg.Category
+	if cat == "" {
+		cat = defaultPSKCode(cfg.PSK)
+	}
+	return &Initiator{hs: hs, category: cat}, nil
 }
 
 // Message1 produces Noise message 1, whose encrypted payload carries the
 // psk_id so the responder can select the PSK before processing message 2.
 func (i *Initiator) Message1(pskID string) ([]byte, error) {
-	payload, err := json.Marshal(msg1Payload{PSKID: pskID})
+	payload, err := json.Marshal(msg1Payload{PSKID: pskID, PSKCategory: i.category})
 	if err != nil {
 		return nil, fmt.Errorf("marshal message 1 payload: %w", err)
 	}
@@ -83,19 +114,29 @@ type ResponderConfig struct {
 	Suite         Suite
 	Prologue      []byte
 	// SelectPSK maps the psk_id from message 1 to a candidate PSK. Returning
-	// false fails the handshake (spec: "If no candidate matches, the
-	// handshake fails").
+	// false fails the handshake unless SentinelFallback is set.
 	SelectPSK func(pskID string) (PSK, bool)
+	// SelectPSKByCategory, when set, replaces SelectPSK and also receives the
+	// psk_category the server declared, so a match binds both sides to the
+	// same category.
+	SelectPSKByCategory func(pskID string, category PSKCode) (PSK, bool)
+	// SentinelFallback completes the handshake with the Sentinel PSK on a
+	// lookup miss, as the spec requires in the initial handshake (never in a
+	// re-handshake).
+	SentinelFallback bool
 }
 
 // Responder handles Noise message 1 and produces message 2 on the client side.
 type Responder struct {
 	cfg ResponderConfig
+	// Matched is the category of the PSK that keyed the session, set by
+	// Accept: the declared category on a match, Sentinel on a fallback.
+	Matched PSKCode
 }
 
 // NewResponder prepares the client-side handshake.
 func NewResponder(cfg ResponderConfig) (*Responder, error) {
-	if cfg.SelectPSK == nil {
+	if cfg.SelectPSK == nil && cfg.SelectPSKByCategory == nil {
 		return nil, fmt.Errorf("responder requires a SelectPSK callback")
 	}
 	return &Responder{cfg: cfg}, nil
@@ -122,9 +163,22 @@ func (r *Responder) Accept(message1 []byte) (message2 []byte, sess *Session, err
 		return nil, nil, fmt.Errorf("malformed message 1 payload: %w", err)
 	}
 
-	psk, ok := r.cfg.SelectPSK(m1.PSKID)
+	var psk PSK
+	var ok bool
+	if r.cfg.SelectPSKByCategory != nil {
+		psk, ok = r.cfg.SelectPSKByCategory(m1.PSKID, m1.PSKCategory)
+	} else {
+		psk, ok = r.cfg.SelectPSK(m1.PSKID)
+	}
+	r.Matched = m1.PSKCategory
+	if r.Matched == "" {
+		r.Matched = defaultPSKCode(psk)
+	}
 	if !ok {
-		return nil, nil, fmt.Errorf("no candidate PSK matches psk_id %q", m1.PSKID)
+		if !r.cfg.SentinelFallback {
+			return nil, nil, fmt.Errorf("no candidate PSK matches psk_id %q", m1.PSKID)
+		}
+		psk, r.Matched = SentinelPSK(), PSKCodeSentinel
 	}
 
 	hs, err := newHandshakeState(r.cfg.Suite, r.cfg.Identity, r.cfg.PeerPublicKey, r.cfg.Prologue, psk, false)

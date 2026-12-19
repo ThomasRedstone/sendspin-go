@@ -48,6 +48,19 @@ func userConfigPath(relative string) (string, error) {
 	return filepath.Join(dir, "sendspin", relative), nil
 }
 
+// DefaultPlayerIdentityPath is where a player keeps its encrypted-transport
+// identity key: <UserConfigDir>/sendspin/player-identity.key. The key's public
+// half is the player's client_id, so losing it means servers see a new device.
+func DefaultPlayerIdentityPath() (string, error) {
+	return userConfigPath("player-identity.key")
+}
+
+// DefaultPlayerCredentialsPath is where a player keeps its pairing PSK and
+// pairing records: <UserConfigDir>/sendspin/player-credentials.json.
+func DefaultPlayerCredentialsPath() (string, error) {
+	return userConfigPath("player-credentials.json")
+}
+
 // ApplyEnvAndFile overlays <envPrefix> env vars and YAML config-file values
 // into the given FlagSet, but only for flags the user did NOT set on the CLI.
 // Precedence: CLI (untouched here) > env > file > flag default.

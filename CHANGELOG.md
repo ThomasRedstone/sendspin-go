@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Player: encrypted transport per the current Sendspin spec (client/init, Noise
+  KKpsk2 with ChaCha20-Poly1305, server/hello → client/hello → server/activate),
+  on by default. Works with Music Assistant / aiosendspin 14 in strict mode.
+- Player: unpaired (guest) access, the pairing PSK flow with in-band
+  re-handshakes, persisted pairing records, `server/unpair`, and
+  `--pairing-token` to print the token an operator enters in the server.
+- Player: `client/state` carries `available`, `output_delay_ms`,
+  `required_lead_time_ms`, `min_buffer_ms` and `supported_commands`; audio
+  chunks carry `send_ahead`; `stream/clear` honours `from_timestamp`.
+- `secure`: `psk_category` in Noise message 1, the Sentinel fallback, pairing
+  tokens, and a client credential store.
+
+### Changed
+
+- `session`: hello and activate messages follow the current spec
+  (`supported_pair_methods` object, `server/activate.pairing`, no
+  `trust_level`, no `management` activity, `*_pairing_code` method ids).
+
+### Deprecated
+
+- The plaintext handshake is kept behind `--legacy` /
+  `PlayerConfig.Secure == nil` for servers that have not moved yet.
+
 ## [0.9.0] - 2025-10-25
 
 ### Added

@@ -102,9 +102,10 @@ type ServerCommandMessage struct {
 }
 
 type PlayerCommand struct {
-	Command string `json:"command"` // "volume" or "mute"
-	Volume  int    `json:"volume,omitempty"`
-	Mute    bool   `json:"mute,omitempty"`
+	Command       string `json:"command"` // "volume", "mute" or "set_output_delay"
+	Volume        int    `json:"volume,omitempty"`
+	Mute          bool   `json:"mute,omitempty"`
+	OutputDelayMs int    `json:"output_delay_ms,omitempty"`
 }
 
 type StreamStartPlayer struct {
@@ -245,6 +246,9 @@ type GroupUpdate struct {
 // StreamClear instructs clients to clear buffers (for seek)
 type StreamClear struct {
 	Roles []string `json:"roles,omitempty"` // Roles to clear: "player", "visualizer"
+	// FromTimestamp, when set, discards only buffered chunks at or after
+	// this server timestamp (µs), keeping earlier audio playing.
+	FromTimestamp *int64 `json:"from_timestamp,omitempty"`
 }
 
 // StreamEnd ends streams for specified roles

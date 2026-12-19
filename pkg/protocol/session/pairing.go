@@ -12,8 +12,8 @@ import (
 // Pair method identifiers.
 const (
 	PairMethodPairingPSK = "pairing_psk"
-	PairMethodDynamicPIN = "dynamic_pin"
-	PairMethodStaticPIN  = "static_pin"
+	PairMethodDynamicPIN = "dynamic_pairing_code"
+	PairMethodStaticPIN  = "static_pairing_code"
 )
 
 // Pairing message payloads (registered in messages.go's envelope registry).

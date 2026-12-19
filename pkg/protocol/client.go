@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Sendspin/sendspin-go/pkg/protocol/secure"
+	"github.com/Sendspin/sendspin-go/pkg/protocol/session"
 	"github.com/gorilla/websocket"
 )
 
@@ -69,6 +71,11 @@ type Config struct {
 	// scenarios where advertising player@v1 would incorrectly activate
 	// the audio stream.
 	SupportedRoles []string
+
+	// Secure, when set, selects the encrypted transport of the current
+	// spec. Nil keeps the legacy plaintext handshake, which servers only
+	// accept in a transition mode (Music Assistant's "allow legacy clients").
+	Secure *SecureConfig
 }
 
 type Client struct {
@@ -94,6 +101,15 @@ type Client struct {
 	// message, useful for conformance testing and protocol debugging where
 	// the exact wire representation matters.
 	rawServerHello []byte
+
+	// Encrypted-transport state (Secure configs only).
+	sconn           *secure.Conn
+	secureHello     session.ClientHello
+	pairingIndex    int
+	pendingLongTerm *secure.PSK
+	activeRoles     []string
+	lastState       PlayerState
+	clockSynced     bool
 
 	connected bool
 	ctx       context.Context
@@ -137,6 +153,7 @@ func newClient(config Config) *Client {
 
 	return &Client{
 		config:        config,
+		lastState:     PlayerState{State: "synchronized", Volume: 100},
 		AudioChunks:   make(chan AudioChunk, 100),
 		ArtworkChunks: make(chan ArtworkChunk, 10),
 		ControlMsgs:   make(chan PlayerCommand, 10),
@@ -175,6 +192,9 @@ func (c *Client) Connect() error {
 // loop. The connection must already be set via NewClientFromConn or Connect.
 // Calling Start more than once on the same client is undefined.
 func (c *Client) Start() error {
+	if c.config.Secure != nil {
+		return c.startSecure()
+	}
 	c.mu.RLock()
 	conn := c.conn
 	c.mu.RUnlock()
@@ -412,6 +432,13 @@ func (c *Client) sendJSON(msg Message) error {
 		return fmt.Errorf("not connected")
 	}
 
+	if c.sconn != nil {
+		body, err := json.Marshal(msg)
+		if err != nil {
+			return err
+		}
+		return c.sconn.WriteMessage(secure.MsgTypeJSON, body)
+	}
 	return c.conn.WriteJSON(msg)
 }
 
@@ -592,6 +619,12 @@ func derefString(s *string) string {
 
 // SendState sends a client/state message per spec
 func (c *Client) SendState(state PlayerState) error {
+	if c.config.Secure != nil {
+		c.mu.Lock()
+		c.lastState = state
+		c.mu.Unlock()
+		return c.sendSecureState()
+	}
 	msg := Message{
 		Type: "client/state",
 		Payload: ClientStateMessage{

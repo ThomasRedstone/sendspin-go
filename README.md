@@ -405,9 +405,29 @@ audio_device: "USB Audio Device"
 
 The name must match exactly (case-sensitive, including any `(hw:X,Y)` suffix ALSA appends). If the name doesn't match, the player fails to start and lists every available device — silent fallback is deliberately not offered, because "it's not playing" is harder to debug than "it refused to start."
 
+#### Encryption and pairing
+
+By default the player speaks the encrypted transport of the current Sendspin spec: a cleartext `client/init`/`server/init` exchange, a Noise `KKpsk2` handshake, then `server/hello` → `client/hello` → `server/activate`. Music Assistant (aiosendspin 10+) expects this. `--legacy` switches back to the old plaintext `client/hello` handshake, which current servers accept only in a transition mode.
+
+On first run the player creates two files next to `player.yaml`:
+
+- `player-identity.key` (`--identity`): its Curve25519 private key. The public key is the player's `client_id` on the encrypted transport, so keep this file to stay the same player.
+- `player-credentials.json` (`--credentials`): its pairing PSK and its pairing records (one per server it has paired with). Mode 0600: it holds secrets.
+
+**Unpaired (guest) access** is on by default, so a server can play to the player without pairing once its operator approves it (Music Assistant approves guest players automatically). `--no-unpaired-access` turns it off; servers must then pair first.
+
+**Pairing** uses the pairing PSK method. Print the player's pairing token and enter it in the server:
+
+```bash
+./sendspin-player --pairing-token
+# SP:0...
+```
+
+The token is also logged at startup. Anyone holding it can pair a server with this player, so treat it like a password. After pairing, the server and player share a long-term key and later connections are authenticated with it.
+
 #### Player Identity (`client_id`)
 
-The player sends a stable `client_id` so controllers like Music Assistant recognize it as the same player across restarts. Resolution order:
+On the legacy transport the player sends a stable `client_id` so controllers like Music Assistant recognize it as the same player across restarts. Resolution order:
 
 1. `--client-id` flag (when set, also persisted to the config file as `client_id`)
 2. `client_id` key in the loaded `player.yaml`

@@ -16,12 +16,10 @@ import (
 func TestMarshal_WireShapes(t *testing.T) {
 	raw, err := Marshal(ClientHello{
 		Name:           "shape-test",
-		TrustLevel:     TrustNone,
 		SupportedRoles: []string{"player@v1"},
 		PlayerSupport: &PlayerSupport{
-			SupportedFormats:  []AudioFormat{{Codec: "opus", Channels: 2, SampleRate: 48000, BitDepth: 16}},
-			BufferCapacity:    1 << 20,
-			SupportedCommands: []string{"volume", "mute"},
+			SupportedFormats: []AudioFormat{{Codec: "opus", Channels: 2, SampleRate: 48000, BitDepth: 16}},
+			BufferCapacity:   1 << 20,
 		},
 		UnpairedAccess: UnpairedAccess{Enabled: true},
 	})
@@ -31,7 +29,6 @@ func TestMarshal_WireShapes(t *testing.T) {
 	s := string(raw)
 	for _, want := range []string{
 		`"type":"client/hello"`,
-		`"trust_level":"none"`,
 		`"player@v1_support"`,
 		`"unpaired_access":{"enabled":true}`,
 		`"buffer_capacity":1048576`,
@@ -145,7 +142,6 @@ func loopback(t *testing.T) (serverConn, clientConn *secure.Conn) {
 func testHello(unpaired bool) ClientHello {
 	return ClientHello{
 		Name:           "loop-client",
-		TrustLevel:     TrustNone,
 		SupportedRoles: []string{"player@v2", "player@v1", "metadata@v1"},
 		UnpairedAccess: UnpairedAccess{Enabled: unpaired},
 	}
@@ -276,7 +272,7 @@ func TestEstablishServer_RefusesInadmissibleConfig(t *testing.T) {
 	_, err := EstablishServer(serverConn, ServerConfig{
 		ServerName:        "guard",
 		PSKCategory:       PSKSentinel,
-		InitialActivities: []Activity{ActivityManagement}, // never valid on sentinel
+		InitialActivities: []Activity{ActivityPlayback}, // needs unpaired access on sentinel
 	})
 	if err == nil || !strings.Contains(err.Error(), "server bug") {
 		t.Fatalf("EstablishServer = %v, want server-bug guard", err)

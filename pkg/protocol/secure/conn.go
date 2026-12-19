@@ -35,6 +35,17 @@ type Conn struct {
 	identity *Identity
 	peerPub  []byte
 	suite    Suite
+
+	// pskCategory is the category of the PSK keying the current session.
+	pskCategory PSKCode
+}
+
+// PSKCategory reports the category of the PSK that keyed the current session
+// (client side; updated by a re-handshake).
+func (c *Conn) PSKCategory() PSKCode {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return c.pskCategory
 }
 
 // ServerHandshakeConfig configures the server side of the preamble. The
@@ -152,6 +163,13 @@ type ClientHandshakeConfig struct {
 	// SelectPSK maps the psk_id from Noise message 1 to a candidate PSK.
 	// Nil accepts only the Sentinel PSK.
 	SelectPSK func(pskID string) (PSK, bool)
+	// SelectPSKByCategory, when set, replaces SelectPSK and also receives
+	// the declared psk_category and the server_id from server/init, so a
+	// long-term match can be checked against its record's server.
+	SelectPSKByCategory func(serverID, pskID string, category PSKCode) (PSK, bool)
+	// SentinelFallback completes the handshake under the Sentinel PSK when
+	// no candidate matches, per the spec's Sentinel fallback.
+	SentinelFallback bool
 	// HandshakeTimeout bounds each expected preamble message; 0 selects
 	// DefaultHandshakeTimeout.
 	HandshakeTimeout time.Duration
@@ -226,13 +244,21 @@ func ClientHandshake(ws *websocket.Conn, cfg ClientHandshakeConfig) (conn *Conn,
 		return nil, ServerInit{}, err
 	}
 
-	resp, err := NewResponder(ResponderConfig{
-		Identity:      cfg.Identity,
-		PeerPublicKey: serverPub,
-		Suite:         suite,
-		Prologue:      Prologue(clientInitRaw, serverInitRaw),
-		SelectPSK:     selectPSK,
-	})
+	rcfg := ResponderConfig{
+		Identity:         cfg.Identity,
+		PeerPublicKey:    serverPub,
+		Suite:            suite,
+		Prologue:         Prologue(clientInitRaw, serverInitRaw),
+		SelectPSK:        selectPSK,
+		SentinelFallback: cfg.SentinelFallback,
+	}
+	if cfg.SelectPSKByCategory != nil {
+		serverID := si.ServerID
+		rcfg.SelectPSKByCategory = func(pskID string, cat PSKCode) (PSK, bool) {
+			return cfg.SelectPSKByCategory(serverID, pskID, cat)
+		}
+	}
+	resp, err := NewResponder(rcfg)
 	if err != nil {
 		return nil, ServerInit{}, err
 	}
@@ -250,6 +276,7 @@ func ClientHandshake(ws *websocket.Conn, cfg ClientHandshakeConfig) (conn *Conn,
 
 	c := newConn(ws, sess, si.ServerID, cfg.MaxMessageSize)
 	c.identity, c.peerPub, c.suite = cfg.Identity, serverPub, suite
+	c.pskCategory = resp.Matched
 	return c, si, nil
 }
 
