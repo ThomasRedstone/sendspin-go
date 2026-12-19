@@ -14,12 +14,19 @@ import (
 // travel as encrypted JSON frames. No other messages may flow during the
 // exchange — the caller must be at a quiescent point in the conversation.
 func (c *Conn) RehandshakeInitiate(psk PSK) error {
+	return c.RehandshakeInitiateAs(psk, "")
+}
+
+// RehandshakeInitiateAs is RehandshakeInitiate with an explicit psk_category
+// (empty derives it from the PSK).
+func (c *Conn) RehandshakeInitiateAs(psk PSK, category PSKCode) error {
 	init, err := NewInitiator(InitiatorConfig{
 		Identity:      c.identity,
 		PeerPublicKey: c.peerPub,
 		Suite:         c.suite,
 		Prologue:      c.sess.HandshakeHash(),
 		PSK:           psk,
+		Category:      category,
 	})
 	if err != nil {
 		return err
@@ -79,17 +86,32 @@ func isNoiseEnvelope(raw []byte) bool {
 // channel (message1Envelope is its raw JSON); selectPSK maps the announced
 // psk_id to the new PSK.
 func (c *Conn) RehandshakeRespond(message1Envelope []byte, selectPSK func(pskID string) (PSK, bool)) error {
+	return c.rehandshakeRespond(message1Envelope, ResponderConfig{SelectPSK: selectPSK})
+}
+
+// RehandshakeRespondByCategory is RehandshakeRespond with a selector that
+// also receives the declared psk_category and the peer's server_id. A lookup
+// miss fails the re-handshake: there is no Sentinel fallback here.
+func (c *Conn) RehandshakeRespondByCategory(message1Envelope []byte, selectPSK func(serverID, pskID string, category PSKCode) (PSK, bool)) error {
+	serverID := c.peerID
+	return c.rehandshakeRespond(message1Envelope, ResponderConfig{
+		SelectPSKByCategory: func(pskID string, cat PSKCode) (PSK, bool) {
+			return selectPSK(serverID, pskID, cat)
+		},
+	})
+}
+
+func (c *Conn) rehandshakeRespond(message1Envelope []byte, base ResponderConfig) error {
 	msg1, err := ParseNoiseHandshake(message1Envelope)
 	if err != nil {
 		return err
 	}
-	resp, err := NewResponder(ResponderConfig{
-		Identity:      c.identity,
-		PeerPublicKey: c.peerPub,
-		Suite:         c.suite,
-		Prologue:      c.sess.HandshakeHash(),
-		SelectPSK:     selectPSK,
-	})
+	base.Identity = c.identity
+	base.PeerPublicKey = c.peerPub
+	base.Suite = c.suite
+	base.Prologue = c.sess.HandshakeHash()
+	base.SentinelFallback = false
+	resp, err := NewResponder(base)
 	if err != nil {
 		return err
 	}
@@ -106,6 +128,9 @@ func (c *Conn) RehandshakeRespond(message1Envelope []byte, selectPSK func(pskID 
 		return fmt.Errorf("send rehandshake message 2: %w", err)
 	}
 	c.swapSession(sess)
+	c.writeMu.Lock()
+	c.pskCategory = resp.Matched
+	c.writeMu.Unlock()
 	return nil
 }
 
