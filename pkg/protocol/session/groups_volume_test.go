@@ -125,13 +125,13 @@ func TestGroupManager_MuteReflectsClientState(t *testing.T) {
 
 	// Group mute is true only when ALL members are muted.
 	yes := true
-	if err := m.ApplyClientState("A", ClientState{Player: &ClientPlayerState{Mute: &yes}}); err != nil {
+	if err := m.ApplyClientState("A", ClientState{Player: &ClientPlayerState{Muted: &yes}}); err != nil {
 		t.Fatal(err)
 	}
 	if m.GroupMuted(gid) {
 		t.Error("group muted with only one member muted")
 	}
-	if err := m.ApplyClientState("B", ClientState{Player: &ClientPlayerState{Mute: &yes}}); err != nil {
+	if err := m.ApplyClientState("B", ClientState{Player: &ClientPlayerState{Muted: &yes}}); err != nil {
 		t.Fatal(err)
 	}
 	if !m.GroupMuted(gid) {

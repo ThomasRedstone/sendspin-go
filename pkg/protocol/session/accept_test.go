@@ -176,14 +176,13 @@ func TestAccept_PairThenReconnectAsPaired(t *testing.T) {
 		t.Fatal(err)
 	}
 	pairHello := testHello(false)
-	pairHello.SupportedPairMethods = []PairMethodDescriptor{{Method: PairMethodPairingPSK}}
+	pairHello.SupportedPairMethods = map[string]PairMethodDescriptor{PairMethodPairingPSK: {}}
 	cs, err := EstablishClient(pconn, ClientConfig{Hello: pairHello, PSKCategory: PSKPairing})
 	if err != nil {
 		t.Fatal(err)
 	}
 	longTerm, _ := secure.NewPSK()
 	resultHello := testHello(false)
-	resultHello.TrustLevel = TrustUser
 	if _, err := cs.CompletePairingPSKClient(longTerm, clientStore.PutRecord, resultHello); err != nil {
 		t.Fatalf("client pairing: %v", err)
 	}
@@ -215,7 +214,6 @@ func TestAccept_PairThenReconnectAsPaired(t *testing.T) {
 	defer conn.Close()
 
 	pairedHello := testHello(false)
-	pairedHello.TrustLevel = TrustUser
 	clientSess, err := EstablishClient(conn, ClientConfig{Hello: pairedHello, PSKCategory: PSKLongTerm})
 	if err != nil {
 		t.Fatalf("paired client establish: %v", err)

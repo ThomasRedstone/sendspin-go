@@ -105,11 +105,11 @@ func EstablishServer(conn *secure.Conn, cfg ServerConfig) (*ServerSession, error
 		roles = []string{}
 	}
 
-	if err := writeMessage(conn, ServerActivate{
-		Activities:         activities,
-		ActiveRoles:        &roles,
-		SelectedPairMethod: cfg.SelectedPairMethod,
-	}); err != nil {
+	act := ServerActivate{Activities: activities, ActiveRoles: &roles}
+	if cfg.SelectedPairMethod != "" {
+		act.Pairing = &ActivatePairing{Method: cfg.SelectedPairMethod}
+	}
+	if err := writeMessage(conn, act); err != nil {
 		return nil, fmt.Errorf("send server/activate: %w", err)
 	}
 
@@ -141,8 +141,8 @@ func (s *ServerSession) Reactivate(activities []Activity, activeRoles *[]string)
 
 // ClientConfig configures the client side of session establishment.
 type ClientConfig struct {
-	// Hello is the client/hello to send; TrustLevel and UnpairedAccess must
-	// reflect the connection's actual state.
+	// Hello is the client/hello to send; UnpairedAccess must reflect the
+	// connection's actual state.
 	Hello ClientHello
 	// PSKCategory classifies the PSK this client matched in the handshake.
 	PSKCategory PSKCategory
@@ -201,8 +201,8 @@ func EstablishClient(conn *secure.Conn, cfg ClientConfig) (*ClientSession, error
 	}
 
 	var methods []string
-	for _, d := range cfg.Hello.SupportedPairMethods {
-		methods = append(methods, d.Method)
+	for m := range cfg.Hello.SupportedPairMethods {
+		methods = append(methods, m)
 	}
 	verdict := JudgeActivate(cfg.PSKCategory, *act, ClientAdmissionState{
 		UnpairedAccessEnabled: cfg.Hello.UnpairedAccess.Enabled,
@@ -254,9 +254,6 @@ func FirstVersionPerFamily(hello ClientHello) []string {
 func validateClientHello(h ClientHello) error {
 	if h.Name == "" {
 		return fmt.Errorf("client/hello requires a name")
-	}
-	if !h.TrustLevel.Valid() {
-		return fmt.Errorf("client/hello trust_level %q invalid", string(h.TrustLevel))
 	}
 	return nil
 }

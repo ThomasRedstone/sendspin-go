@@ -43,9 +43,8 @@ type AudioFormat struct {
 
 // PlayerSupport is the player@v1_support object.
 type PlayerSupport struct {
-	SupportedFormats  []AudioFormat `json:"supported_formats"`
-	BufferCapacity    int           `json:"buffer_capacity"`
-	SupportedCommands []string      `json:"supported_commands"`
+	SupportedFormats []AudioFormat `json:"supported_formats"`
+	BufferCapacity   int           `json:"buffer_capacity"`
 }
 
 // SourceSupport is the source@v1_support object.
@@ -87,11 +86,13 @@ type VisualizerSupport struct {
 	Spectrum       *SpectrumConfig `json:"spectrum,omitempty"`
 }
 
-// PairMethodDescriptor is one entry of supported_pair_methods.
+// PairMethodDescriptor is the value of one supported_pair_methods entry;
+// the map key carries the method identifier.
 type PairMethodDescriptor struct {
-	Method       string   `json:"method"`
 	OutChannels  []string `json:"out_channels,omitempty"`
+	Formats      []string `json:"formats,omitempty"`
 	MinPINLength int      `json:"min_pin_length,omitempty"`
+	Locations    []string `json:"locations,omitempty"`
 	LockedOut    *bool    `json:"locked_out,omitempty"`
 }
 
@@ -102,39 +103,52 @@ type UnpairedAccess struct {
 
 // ClientHello is the client's encrypted capability announcement.
 type ClientHello struct {
-	Name                 string                 `json:"name"`
-	DeviceInfo           *DeviceInfo            `json:"device_info,omitempty"`
-	TrustLevel           TrustLevel             `json:"trust_level"`
-	SupportedRoles       []string               `json:"supported_roles"`
-	PlayerSupport        *PlayerSupport         `json:"player@v1_support,omitempty"`
-	SourceSupport        *SourceSupport         `json:"source@v1_support,omitempty"`
-	ArtworkSupport       *ArtworkSupport        `json:"artwork@v1_support,omitempty"`
-	VisualizerSupport    *VisualizerSupport     `json:"visualizer@v1_support,omitempty"`
-	SupportedPairMethods []PairMethodDescriptor `json:"supported_pair_methods,omitempty"`
-	UnpairedAccess       UnpairedAccess         `json:"unpaired_access"`
+	Name                 string                          `json:"name"`
+	DeviceInfo           *DeviceInfo                     `json:"device_info,omitempty"`
+	SupportedRoles       []string                        `json:"supported_roles"`
+	PlayerSupport        *PlayerSupport                  `json:"player@v1_support,omitempty"`
+	SourceSupport        *SourceSupport                  `json:"source@v1_support,omitempty"`
+	ArtworkSupport       *ArtworkSupport                 `json:"artwork@v1_support,omitempty"`
+	VisualizerSupport    *VisualizerSupport              `json:"visualizer@v1_support,omitempty"`
+	SupportedPairMethods map[string]PairMethodDescriptor `json:"supported_pair_methods"`
+	UnpairedAccess       UnpairedAccess                  `json:"unpaired_access"`
 }
 
 // Activity is one entry of server/activate's activities set.
 type Activity string
 
 const (
-	ActivityPlayback   Activity = "playback"
-	ActivityPairing    Activity = "pairing"
-	ActivityManagement Activity = "management"
+	ActivityPlayback Activity = "playback"
+	ActivityPairing  Activity = "pairing"
 )
 
 // Valid reports whether a is a spec-defined activity.
 func (a Activity) Valid() bool {
-	return a == ActivityPlayback || a == ActivityPairing || a == ActivityManagement
+	return a == ActivityPlayback || a == ActivityPairing
 }
 
 // ServerActivate declares the server's current purpose on the connection.
 // ActiveRoles uses a pointer to distinguish "omitted, persist previous"
 // (nil) from "explicitly empty" (&[]string{}).
 type ServerActivate struct {
-	Activities         []Activity `json:"activities"`
-	ActiveRoles        *[]string  `json:"active_roles,omitempty"`
-	SelectedPairMethod string     `json:"selected_pair_method,omitempty"`
+	Activities  []Activity       `json:"activities"`
+	ActiveRoles *[]string        `json:"active_roles,omitempty"`
+	Pairing     *ActivatePairing `json:"pairing,omitempty"`
+}
+
+// ActivatePairing is server/activate's pairing object: the method the server
+// picked and, for the dynamic pairing code method, the emission format.
+type ActivatePairing struct {
+	Method string `json:"method"`
+	Format string `json:"format,omitempty"`
+}
+
+// PairMethod returns the selected pairing method, or "" when absent.
+func (a ServerActivate) PairMethod() string {
+	if a.Pairing == nil {
+		return ""
+	}
+	return a.Pairing.Method
 }
 
 // ClientTime is the client's clock-sync probe.

@@ -141,17 +141,16 @@ func (m *GroupManager) ApplyClientState(clientID string, st ClientState) error {
 		m.mu.Lock()
 		if mi := m.members[clientID]; mi != nil {
 			mi.timing = mi.timing.MergeDelta(playback.TimingDelta{
-				StaticDelayMs:      st.Player.StaticDelayMs,
+				StaticDelayMs:      st.Player.OutputDelayMs,
 				RequiredLeadTimeMs: st.Player.RequiredLeadTimeMs,
 				MinBufferMs:        st.Player.MinBufferMs,
-				BufferCapacity:     st.Player.BufferCapacity,
 			})
 			m.groups[mi.groupID].SetTiming(clientID, mi.timing)
 			if st.Player.Volume != nil {
 				mi.volume = clampVolume(*st.Player.Volume)
 			}
-			if st.Player.Mute != nil {
-				mi.muted = *st.Player.Mute
+			if st.Player.Muted != nil {
+				mi.muted = *st.Player.Muted
 			}
 		}
 		m.mu.Unlock()

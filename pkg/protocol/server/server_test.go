@@ -61,7 +61,6 @@ func dialAndEstablish(t *testing.T, srv *httptest.Server, id *secure.Identity) *
 	}
 	hello := session.ClientHello{
 		Name:           "test-player",
-		TrustLevel:     session.TrustNone,
 		SupportedRoles: []string{"player@v1"},
 		UnpairedAccess: session.UnpairedAccess{Enabled: true},
 	}

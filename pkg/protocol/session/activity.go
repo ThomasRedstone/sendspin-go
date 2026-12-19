@@ -48,10 +48,10 @@ func ValidateActivities(activities []Activity) error {
 // AllowedActivities reports whether the activity set is one the matched PSK
 // category permits, per the spec's table:
 //
-//	Sendspin PSK (long-term): ['pairing'] or any subset of {'playback','management'}
-//	Pairing PSK:              ['pairing']
-//	Sentinel PSK:             [], ['pairing'], ['playback'] (the latter only
-//	                          when the client has unpaired access enabled)
+//	long-term PSK:         [] or ['playback']
+//	pairing / Sentinel PSK: [], ['pairing'], and — only when the client has
+//	                        unpaired access enabled — ['playback'] or
+//	                        ['playback', 'pairing']
 func AllowedActivities(psk PSKCategory, activities []Activity, unpairedAccessEnabled bool) bool {
 	if ValidateActivities(activities) != nil {
 		return false
@@ -60,27 +60,15 @@ func AllowedActivities(psk PSKCategory, activities []Activity, unpairedAccessEna
 	for _, a := range activities {
 		has[a] = true
 	}
-	pairing := has[ActivityPairing]
 
 	switch psk {
 	case PSKLongTerm:
-		if pairing {
-			return len(activities) == 1
-		}
-		return true // any subset of {playback, management}, including empty
-	case PSKPairing:
-		return pairing && len(activities) == 1
-	case PSKSentinel:
-		switch {
-		case len(activities) == 0:
-			return true
-		case len(activities) == 1 && pairing:
-			return true
-		case len(activities) == 1 && has[ActivityPlayback]:
+		return !has[ActivityPairing]
+	case PSKPairing, PSKSentinel:
+		if has[ActivityPlayback] {
 			return unpairedAccessEnabled
-		default:
-			return false
 		}
+		return true
 	default:
 		return false
 	}
@@ -136,11 +124,11 @@ type Verdict struct {
 
 // JudgeActivate applies the spec's client-side admissibility rules in order:
 //
-//  1. Sentinel PSK, unpaired access disabled, and enabling it would make the
+//  1. Unpaired session, unpaired access disabled, and enabling it would make the
 //     activation admissible → goodbye 'pairing_required'.
 //  2. Activities not allowed for the PSK, or non-empty active_roles on a
 //     connection that is not playback-capable → goodbye 'unauthorized'.
-//  3. 'pairing' declared with a selected_pair_method the PSK disallows or the
+//  3. 'pairing' declared with a pairing.method the PSK disallows or the
 //     client did not offer → pair/abort method_not_supported.
 func JudgeActivate(psk PSKCategory, act ServerActivate, state ClientAdmissionState) Verdict {
 	if ValidateActivities(act.Activities) != nil {
@@ -157,7 +145,7 @@ func JudgeActivate(psk PSKCategory, act ServerActivate, state ClientAdmissionSta
 
 	if !allowed || !rolesOK {
 		// Rule 1: would enabling unpaired access fix it?
-		if psk == PSKSentinel && !state.UnpairedAccessEnabled {
+		if psk != PSKLongTerm && !state.UnpairedAccessEnabled {
 			wouldAllow := AllowedActivities(psk, act.Activities, true)
 			wouldRolesOK := len(activeRoles) == 0 || PlaybackCapable(psk, act.Activities, true)
 			if wouldAllow && wouldRolesOK {
@@ -176,12 +164,11 @@ func JudgeActivate(psk PSKCategory, act ServerActivate, state ClientAdmissionSta
 		}
 	}
 	if pairing {
-		m := act.SelectedPairMethod
+		m := act.PairMethod()
 		if m == "" {
 			return Verdict{PairAbort: PairAbortMethodNotSupported}
 		}
-		// selected_pair_method must be 'pairing_psk' iff the PSK is the
-		// Pairing PSK.
+		// pairing.method must be 'pairing_psk' iff the PSK is the pairing PSK.
 		if (m == "pairing_psk") != (psk == PSKPairing) {
 			return Verdict{PairAbort: PairAbortMethodNotSupported}
 		}
@@ -194,10 +181,8 @@ func JudgeActivate(psk PSKCategory, act ServerActivate, state ClientAdmissionSta
 		if !offered {
 			return Verdict{PairAbort: PairAbortMethodNotSupported}
 		}
-	} else if act.SelectedPairMethod != "" {
-		// selected_pair_method is "absent otherwise".
-		return Verdict{Goodbye: GoodbyeUnauthorized}
 	}
+	// A client ignores pairing when activities lacks 'pairing'.
 
 	return Verdict{OK: true}
 }
