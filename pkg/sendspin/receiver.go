@@ -50,6 +50,9 @@ type ReceiverConfig struct {
 	OnStreamEnd    func()
 	OnError        func(error)
 	OnCommand      func(protocol.PlayerCommand)
+	// Secure selects the encrypted transport of the current spec; nil keeps
+	// the legacy plaintext handshake.
+	Secure *protocol.SecureConfig
 }
 
 type ReceiverStats struct {
@@ -168,7 +171,7 @@ func (r *Receiver) Stats() ReceiverStats {
 // Connect establishes a connection to the server, performs initial clock sync,
 // and starts background goroutines for connection watching and clock sync.
 func (r *Receiver) Connect() error {
-	if r.config.ClientID == "" {
+	if r.config.ClientID == "" && r.config.Secure == nil {
 		return fmt.Errorf("ReceiverConfig.ClientID is required (resolve via sendspin.ResolveClientID)")
 	}
 
@@ -195,6 +198,7 @@ func (r *Receiver) Connect() error {
 				{Source: "album", Format: "jpeg", MediaWidth: 600, MediaHeight: 600},
 			},
 		},
+		Secure: r.config.Secure,
 	}
 
 	r.client = protocol.NewClient(clientConfig)
@@ -221,6 +225,11 @@ func (r *Receiver) Connect() error {
 
 	if err := r.performInitialSync(); err != nil {
 		log.Printf("Initial clock sync failed: %v", err)
+	}
+	// The encrypted transport holds the initial client/state until the
+	// clock is synchronized.
+	if err := r.client.MarkClockSynced(); err != nil {
+		log.Printf("Failed to send initial client/state: %v", err)
 	}
 
 	go r.watchConnection()
@@ -383,7 +392,11 @@ func (r *Receiver) handleStreamClear() {
 			log.Printf("Stream clear received for roles: %v", clear.Roles)
 			if len(clear.Roles) == 0 || containsRole(clear.Roles, "player") {
 				if sched := r.currentScheduler(); sched != nil {
-					sched.Clear()
+					if clear.FromTimestamp != nil {
+						sched.ClearFrom(*clear.FromTimestamp)
+					} else {
+						sched.Clear()
+					}
 				}
 			}
 		case <-r.ctx.Done():

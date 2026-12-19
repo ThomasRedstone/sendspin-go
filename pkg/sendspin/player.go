@@ -109,6 +109,11 @@ type PlayerConfig struct {
 	// Reconnect controls automatic reconnection behavior when the protocol
 	// connection drops. Disabled by default.
 	Reconnect ReconnectConfig
+
+	// Secure selects the encrypted transport of the current Sendspin spec
+	// (client/init + Noise). Nil keeps the legacy plaintext handshake, which
+	// current servers accept only in a transition mode.
+	Secure *protocol.SecureConfig
 }
 
 type DeviceInfo struct {
@@ -241,6 +246,7 @@ func (p *Player) buildReceiver(addr string) (*Receiver, error) {
 		OnStreamStart:  p.onStreamStart,
 		OnStreamEnd:    p.onStreamEnd,
 		OnError:        p.config.OnError,
+		Secure:         p.config.Secure,
 		OnCommand: func(cmd protocol.PlayerCommand) {
 			switch cmd.Command {
 			case "volume":
